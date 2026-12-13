@@ -125,9 +125,13 @@
                                 @endif
                             </td>
                             <td>
-                                @if($status === 'tepat_waktu' || $status === 'hadir')
+                                @if(($status === 'tepat_waktu' || $status === 'hadir') && $checkOut !== '-')
                                     <span class="badge bg-success-subtle text-success border border-success-subtle">
                                         <i class="bi bi-check-circle me-1"></i> Tepat Waktu
+                                    </span>
+                                @elseif($status === 'tepat_waktu' || $status === 'hadir')
+                                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle">
+                                        <i class="bi bi-exclamation-circle me-1"></i> Belum Tap Pulang
                                     </span>
                                 @elseif($status === 'terlambat')
                                     <span class="badge bg-warning-subtle text-warning border border-warning-subtle">
@@ -168,7 +172,12 @@
                             </td>
                             <td>
                                 @if($checkOut !== '-')
-                                    <span class="badge bg-light text-dark border"><i class="bi bi-clock-fill me-1"></i>{{ $checkOut }}</span>
+                                    <span class="badge bg-light text-dark border">
+                                        <i class="bi bi-clock-fill me-1"></i>{{ $checkOut }}
+                                        @if(!empty($dayDetail['check_out_next_day']))
+                                            <span class="text-primary fw-semibold ms-1" title="Hari berikutnya ({{ !empty($dayDetail['check_out_date']) ? \Carbon\Carbon::parse($dayDetail['check_out_date'])->translatedFormat('d M Y') : 'H+1' }})">(+1)</span>
+                                        @endif
+                                    </span>
                                 @else
                                     <span class="text-muted">-</span>
                                 @endif

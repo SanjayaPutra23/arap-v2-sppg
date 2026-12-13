@@ -87,12 +87,62 @@ class AttendanceCalculationService
     }
 
     /**
+     * Deteksi apakah jadwal jam kerja melintasi tengah malam (contoh: 19:00-03:00 atau 23:00-07:00).
+     */
+    public function isOvernightShift(string $jamDatang, string $jamPulang): bool
+    {
+        $datang = Carbon::parse("2000-01-01 {$jamDatang}", 'Asia/Jakarta');
+        $pulang = Carbon::parse("2000-01-01 {$jamPulang}", 'Asia/Jakarta');
+
+        return $pulang->lt($datang);
+    }
+
+    /**
+     * Menentukan jendela waktu log presensi (shift window) untuk tanggal shift D.
+     *
+     * - Shift normal (jam_pulang >= jam_datang): D 00:00:00 s.d. D 23:59:59.
+     * - Shift lintas tengah malam (jam_pulang < jam_datang): D {midpoint} s.d. (D+1) {midpoint - 1 detik},
+     *   di mana midpoint adalah titik tengah jeda istirahat antara jam_pulang dan jam_datang.
+     *
+     * @return array{start: Carbon, end: Carbon, is_overnight: bool}
+     */
+    public function resolveShiftWindow(string $dateStr, string $jamDatang, string $jamPulang): array
+    {
+        $baseDate = Carbon::parse($dateStr, 'Asia/Jakarta')->startOfDay();
+
+        if (! $this->isOvernightShift($jamDatang, $jamPulang)) {
+            return [
+                'start' => $baseDate->copy()->startOfDay(),
+                'end' => $baseDate->copy()->endOfDay(),
+                'is_overnight' => false,
+            ];
+        }
+
+        $pulangRef = Carbon::parse("2000-01-01 {$jamPulang}", 'Asia/Jakarta');
+        $datangRef = Carbon::parse("2000-01-01 {$jamDatang}", 'Asia/Jakarta');
+
+        $pulangSeconds = ($pulangRef->hour * 3600) + ($pulangRef->minute * 60) + $pulangRef->second;
+        $datangSeconds = ($datangRef->hour * 3600) + ($datangRef->minute * 60) + $datangRef->second;
+        $midpointSeconds = intdiv($pulangSeconds + $datangSeconds, 2);
+
+        $windowStart = $baseDate->copy()->addSeconds($midpointSeconds);
+        $windowEnd = $windowStart->copy()->addDay()->subSecond();
+
+        return [
+            'start' => $windowStart,
+            'end' => $windowEnd,
+            'is_overnight' => true,
+        ];
+    }
+
+    /**
      * Evaluasi status kehadiran dan skor poin harian sesuai aturan bisnis SPPG Kalisapu.
      *
      * @param  Peserta  $peserta  Data peserta
      * @param  CarbonInterface|string  $checkInAt  Waktu check-in
      * @param  CarbonInterface|string|null  $checkOutAt  Waktu check-out (null jika baru check-in)
      * @param  array{jam_datang: string, jam_pulang: string}|null  $workingHours  Jam kerja yang telah di-resolve (opsional)
+     * @param  string|null  $shiftDate  Tanggal referensi shift Y-m-d (opsional, default tanggal dari checkInAt)
      * @return array{
      *     status: string,
      *     score: float,
@@ -106,7 +156,8 @@ class AttendanceCalculationService
         Peserta $peserta,
         CarbonInterface|string $checkInAt,
         CarbonInterface|string|null $checkOutAt = null,
-        ?array $workingHours = null
+        ?array $workingHours = null,
+        ?string $shiftDate = null
     ): array {
         $hours = $workingHours ?? $this->resolveWorkingHours($peserta);
         $jamDatangStr = $hours['jam_datang'];
@@ -122,13 +173,13 @@ class AttendanceCalculationService
                 : Carbon::parse($checkOutAt, 'Asia/Jakarta'))
             : null;
 
-        $dateStr = $checkIn->format('Y-m-d');
+        $dateStr = $shiftDate ?? $checkIn->format('Y-m-d');
 
-        // Susun threshold waktu referensi
+        // Susun threshold waktu referensi berdasarkan tanggal shift D
         $thresholdDatang = Carbon::parse("{$dateStr} {$jamDatangStr}", 'Asia/Jakarta');
 
         // Deteksi apakah jam kerja shift melintasi tengah malam (misal 19:00 s.d 03:00 atau 23:00 s.d 07:00)
-        $crossesMidnight = strtotime($jamPulangStr) < strtotime($jamDatangStr);
+        $crossesMidnight = $this->isOvernightShift($jamDatangStr, $jamPulangStr);
         $thresholdPulang = Carbon::parse("{$dateStr} {$jamPulangStr}", 'Asia/Jakarta');
         if ($crossesMidnight) {
             $thresholdPulang->addDay();

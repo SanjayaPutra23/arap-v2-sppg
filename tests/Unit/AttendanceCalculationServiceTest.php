@@ -134,4 +134,85 @@ class AttendanceCalculationServiceTest extends TestCase
         $this->assertSame('2026-12-20 00:00:00', $rangeJan['start']->format('Y-m-d H:i:s'));
         $this->assertSame('2027-01-19 23:59:59', $rangeJan['end']->format('Y-m-d H:i:s'));
     }
+
+    /**
+     * Uji deteksi otomatis shift lintas tengah malam dan perhitungan titik tengah (midpoint) jendela shift.
+     */
+    public function test_detects_overnight_shift_and_resolves_midpoint_shift_window(): void
+    {
+        // Shift normal (jam_pulang >= jam_datang)
+        $this->assertFalse($this->service->isOvernightShift('08:00:00', '17:00:00'));
+        $this->assertFalse($this->service->isOvernightShift('02:00:00', '10:00:00'));
+        $this->assertFalse($this->service->isOvernightShift('07:00:00', '19:00:00'));
+        $this->assertFalse($this->service->isOvernightShift('13:00:00', '21:00:00'));
+
+        // Shift lintas tengah malam (jam_pulang < jam_datang)
+        $this->assertTrue($this->service->isOvernightShift('19:00:00', '03:00:00'));
+        $this->assertTrue($this->service->isOvernightShift('23:00:00', '07:00:00'));
+
+        // Jendela shift normal: D 00:00:00 s.d. D 23:59:59
+        $normalWindow = $this->service->resolveShiftWindow('2026-11-10', '08:00:00', '17:00:00');
+        $this->assertFalse($normalWindow['is_overnight']);
+        $this->assertSame('2026-11-10 00:00:00', $normalWindow['start']->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-10 23:59:59', $normalWindow['end']->format('Y-m-d H:i:s'));
+
+        // Jendela shift Persiapan (19:00 - 03:00): midpoint = 11:00 -> D 11:00:00 s.d. (D+1) 10:59:59
+        $persiapanWindow = $this->service->resolveShiftWindow('2026-11-10', '19:00:00', '03:00:00');
+        $this->assertTrue($persiapanWindow['is_overnight']);
+        $this->assertSame('2026-11-10 11:00:00', $persiapanWindow['start']->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-11 10:59:59', $persiapanWindow['end']->format('Y-m-d H:i:s'));
+
+        // Jendela shift Pengolahan (23:00 - 07:00): midpoint = 15:00 -> D 15:00:00 s.d. (D+1) 14:59:59
+        $pengolahanWindow = $this->service->resolveShiftWindow('2026-11-10', '23:00:00', '07:00:00');
+        $this->assertTrue($pengolahanWindow['is_overnight']);
+        $this->assertSame('2026-11-10 15:00:00', $pengolahanWindow['start']->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-11 14:59:59', $pengolahanWindow['end']->format('Y-m-d H:i:s'));
+    }
+
+    /**
+     * Uji evaluasi ketepatan waktu shift lintas tengah malam menggunakan timestamp penuh D dan D+1.
+     */
+    public function test_evaluate_attendance_handles_overnight_shifts_with_explicit_shift_date(): void
+    {
+        $peserta = new Peserta(['jabatan' => 'Persiapan']);
+        $hours = ['jam_datang' => '19:00:00', 'jam_pulang' => '03:00:00'];
+
+        // 1. Masuk <= D 19:00:00 dan Pulang >= (D+1) 03:00:00 -> Tepat Waktu (1.00)
+        $onTime = $this->service->evaluateAttendance(
+            $peserta,
+            '2026-11-10 18:55:00',
+            '2026-11-11 03:05:00',
+            $hours,
+            '2026-11-10'
+        );
+        $this->assertSame('hadir', $onTime['status']);
+        $this->assertSame(1.00, $onTime['score']);
+        $this->assertFalse($onTime['is_late']);
+        $this->assertFalse($onTime['is_early_leave']);
+
+        // 2. Masuk > D 19:00:00 (termasuk lewat tengah malam) -> Terlambat (0.80)
+        $lateAfterMidnight = $this->service->evaluateAttendance(
+            $peserta,
+            '2026-11-11 00:10:00',
+            '2026-11-11 03:05:00',
+            $hours,
+            '2026-11-10'
+        );
+        $this->assertSame('terlambat', $lateAfterMidnight['status']);
+        $this->assertSame(0.80, $lateAfterMidnight['score']);
+        $this->assertTrue($lateAfterMidnight['is_late']);
+
+        // 3. Pulang < (D+1) 03:00:00 -> Pulang Awal (0.80)
+        $earlyLeave = $this->service->evaluateAttendance(
+            $peserta,
+            '2026-11-10 18:50:00',
+            '2026-11-11 02:55:00',
+            $hours,
+            '2026-11-10'
+        );
+        $this->assertSame('pulang_awal', $earlyLeave['status']);
+        $this->assertSame(0.80, $earlyLeave['score']);
+        $this->assertFalse($earlyLeave['is_late']);
+        $this->assertTrue($earlyLeave['is_early_leave']);
+    }
 }

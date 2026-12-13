@@ -223,7 +223,7 @@
                 <th style="width: 110px;">Tanggal & Hari</th>
                 <th style="width: 85px;">Status</th>
                 <th style="width: 55px;">Masuk (IN)</th>
-                <th style="width: 55px;">Pulang (OUT)</th>
+                <th style="width: 68px;">Pulang (OUT)</th>
                 <th style="width: 70px;">Sumber</th>
                 <th style="width: 45px;">Skor</th>
                 <th>Keterangan / Catatan</th>
@@ -249,8 +249,10 @@
                         <strong>{{ $parsedCarbon->translatedFormat('d/m/Y (D)') }}</strong>
                     </td>
                     <td class="text-center">
-                        @if($status === 'tepat_waktu' || $status === 'hadir')
+                        @if(($status === 'tepat_waktu' || $status === 'hadir') && $checkOut !== '-')
                             <span class="badge badge-success">Tepat Waktu</span>
+                        @elseif($status === 'tepat_waktu' || $status === 'hadir')
+                            <span class="badge badge-warning">Belum Tap Pulang</span>
                         @elseif($status === 'terlambat')
                             <span class="badge badge-warning">Terlambat</span>
                         @elseif($status === 'pulang_awal')
@@ -268,7 +270,13 @@
                         @endif
                     </td>
                     <td class="text-center font-mono">{{ $checkIn !== '-' ? $checkIn : '-' }}</td>
-                    <td class="text-center font-mono">{{ $checkOut !== '-' ? $checkOut : '-' }}</td>
+                    <td class="text-center font-mono">
+                        @if($checkOut !== '-')
+                            {{ $checkOut }}@if(!empty($dayDetail['check_out_next_day'])) <span style="font-size: 6.5pt; color: #1d4ed8; font-weight: bold;">(+1)</span>@endif
+                        @else
+                            -
+                        @endif
+                    </td>
                     <td class="text-center">
                         @if($source === 'Fingerprint')
                             Mesin Fisik

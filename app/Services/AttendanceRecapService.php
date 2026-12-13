@@ -70,6 +70,7 @@ class AttendanceRecapService
 
         $startStr = $startDate->toDateString();
         $endStr = $endDate->toDateString();
+        $poolQueryEndStr = $endDate->copy()->addDay()->toDateString();
 
         // 2. Susun daftar seluruh tanggal dalam periode
         $carbonPeriod = CarbonPeriod::create($startDate, $endDate);
@@ -125,13 +126,15 @@ class AttendanceRecapService
         $pesertaUids = $pesertas->pluck('uid')->filter()->map(fn ($u) => (string) $u)->toArray();
 
         // 5. Batch Eager Loading untuk efisiensi tinggi (hindari N+1 query)
-        // A. Log Fingerprint Mesin Pools (Sumber Utama)
+        // A. Log Fingerprint Mesin Pools (Sumber Utama, sertakan buffer D+1 untuk jam pulang shift malam di akhir periode)
         $pools = empty($pesertaUids)
             ? collect()
             : Pool::whereIn('iduser', $pesertaUids)
                 ->whereDate('date', '>=', $startStr)
-                ->whereDate('date', '<=', $endStr)
+                ->whereDate('date', '<=', $poolQueryEndStr)
+                ->orderBy('date')
                 ->orderBy('time')
+                ->orderBy('id')
                 ->get()
                 ->groupBy(fn ($p) => (string) $p->iduser);
 
@@ -158,6 +161,16 @@ class AttendanceRecapService
             $pesertaPools = $uidKey !== '' ? $pools->get($uidKey, collect()) : collect();
             $pesertaLeaves = $approvedLeaves->get($peserta->id, collect());
 
+            $workingHours = $this->calculationService->resolveWorkingHours($peserta);
+            $isOvernight = $this->calculationService->isOvernightShift(
+                $workingHours['jam_datang'],
+                $workingHours['jam_pulang']
+            );
+
+            $poolsByDate = $pesertaPools
+                ->filter(fn (Pool $p) => $p->date !== null && $p->time !== null && $p->time !== '')
+                ->groupBy(fn (Pool $p) => $p->date->format('Y-m-d'));
+
             $pesertaOnTime = 0;
             $pesertaLateEarly = 0;
             $pesertaIzin = 0;
@@ -173,34 +186,80 @@ class AttendanceRecapService
                 $isHoliday = $pDate['is_libur'];
                 $holidayDesc = $pDate['libur_ket'];
 
-                // Prioritas 1: Log Fingerprint Pools
-                $datePools = $pesertaPools->filter(function (Pool $p) use ($dateStr) {
-                    return $p->date && $p->date->format('Y-m-d') === $dateStr;
-                })->sortBy('time');
+                // Prioritas 1: Log Fingerprint Pools berdasarkan jendela shift (harian normal atau lintas tengah malam)
+                $shiftWindow = $this->calculationService->resolveShiftWindow(
+                    $dateStr,
+                    $workingHours['jam_datang'],
+                    $workingHours['jam_pulang']
+                );
+                $windowStartStr = $shiftWindow['start']->format('Y-m-d H:i:s');
+                $windowEndStr = $shiftWindow['end']->format('Y-m-d H:i:s');
 
-                if ($datePools->isNotEmpty()) {
-                    $earliest = $datePools->first();
-                    $latest = $datePools->last();
+                $candidatePools = $poolsByDate->get($dateStr, collect());
+                if ($isOvernight) {
+                    $nextDateStr = $pDate['carbon']->copy()->addDay()->toDateString();
+                    $candidatePools = $candidatePools->concat($poolsByDate->get($nextDateStr, collect()));
+                }
 
-                    $checkInTime = $earliest->time;
+                $windowLogs = [];
+                foreach ($candidatePools as $pool) {
+                    $poolDateStr = $pool->date->format('Y-m-d');
+                    $normalizedTime = $this->normalizeTimeString((string) $pool->time);
+                    $fullDateTime = "{$poolDateStr} {$normalizedTime}";
+
+                    if ($fullDateTime >= $windowStartStr && $fullDateTime <= $windowEndStr) {
+                        $windowLogs[] = [
+                            'pool' => $pool,
+                            'date' => $poolDateStr,
+                            'time' => (string) $pool->time,
+                            'datetime' => $fullDateTime,
+                        ];
+                    }
+                }
+
+                if ($windowLogs !== []) {
+                    usort($windowLogs, function (array $a, array $b): int {
+                        $cmp = strcmp($a['datetime'], $b['datetime']);
+                        if ($cmp !== 0) {
+                            return $cmp;
+                        }
+
+                        return ($a['pool']->id ?? 0) <=> ($b['pool']->id ?? 0);
+                    });
+
+                    $earliest = $windowLogs[0];
+                    $latest = $windowLogs[count($windowLogs) - 1];
+
+                    $checkInTime = $earliest['time'];
+                    $checkInDate = $earliest['date'];
+                    $checkInAt = Carbon::parse($earliest['datetime'], 'Asia/Jakarta');
+
                     $checkOutTime = null;
+                    $checkOutDate = null;
+                    $checkOutAt = null;
+                    $checkOutNextDay = false;
 
-                    // Jika terdapat >1 scan di hari yang sama, gunakan scan terakhir jika selisih waktu >= 5 menit (300 detik)
-                    if ($latest->id !== $earliest->id) {
-                        $tEarliest = strtotime("{$dateStr} {$earliest->time}");
-                        $tLatest = strtotime("{$dateStr} {$latest->time}");
-                        if ($tEarliest !== false && $tLatest !== false && ($tLatest - $tEarliest) >= 300) {
-                            $checkOutTime = $latest->time;
+                    // Jika terdapat >1 scan di jendela shift yang sama, gunakan scan terakhir jika selisih waktu >= 5 menit (300 detik)
+                    if ($latest['pool']->id !== $earliest['pool']->id) {
+                        $latestAt = Carbon::parse($latest['datetime'], 'Asia/Jakarta');
+                        if ($checkInAt->diffInSeconds($latestAt, false) >= 300) {
+                            $checkOutTime = $latest['time'];
+                            $checkOutDate = $latest['date'];
+                            $checkOutAt = $latestAt;
+                            $checkOutNextDay = $checkOutDate > $dateStr;
                         }
                     }
 
                     $eval = $this->calculationService->evaluateAttendance(
                         $peserta,
-                        "{$dateStr} {$checkInTime}",
-                        $checkOutTime ? "{$dateStr} {$checkOutTime}" : null
+                        $checkInAt,
+                        $checkOutAt,
+                        $workingHours,
+                        $dateStr
                     );
 
-                    $isOnTime = in_array($eval['status'], AttendanceCalculationService::onTimeStatuses(), true);
+                    $isOnTime = $checkOutAt !== null
+                        && in_array($eval['status'], AttendanceCalculationService::onTimeStatuses(), true);
                     $score = (float) $eval['score'];
 
                     if ($isOnTime) {
@@ -219,6 +278,10 @@ class AttendanceRecapService
                         'source' => 'Fingerprint',
                         'check_in' => $checkInTime,
                         'check_out' => $checkOutTime ?? '-',
+                        'check_in_date' => $checkInDate,
+                        'check_out_date' => $checkOutDate,
+                        'check_out_next_day' => $checkOutNextDay,
+                        'is_overnight' => $isOvernight,
                         'is_libur' => $isHoliday,
                     ];
 
@@ -369,5 +432,18 @@ class AttendanceRecapService
             'record' => $record,
             'summary' => $recap['summary'],
         ];
+    }
+
+    /**
+     * Normalisasi string waktu ke format 8 karakter HH:MM:SS untuk perbandingan kronologis yang presisi.
+     */
+    private function normalizeTimeString(string $time): string
+    {
+        $trimmed = trim($time);
+        if (strlen($trimmed) === 8 && $trimmed[2] === ':' && $trimmed[5] === ':') {
+            return $trimmed;
+        }
+
+        return Carbon::parse($trimmed, 'Asia/Jakarta')->format('H:i:s');
     }
 }

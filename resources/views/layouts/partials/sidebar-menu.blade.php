@@ -6,6 +6,15 @@
         </a>
     </li>
 
+    @can('user')
+    <li class="nav-item">
+        <a href="{{ route('rekap-saya.index') }}" class="nav-link {{ request()->routeIs('rekap-saya.*') ? 'active' : '' }}">
+            <i class="bi bi-calendar2-check text-info"></i>
+            <span>Rekapitulasi Saya</span>
+        </a>
+    </li>
+    @endcan
+
     <li class="nav-item">
         <a href="{{ route('izin.index') }}" class="nav-link {{ request()->routeIs('izin.*') ? 'active' : '' }}">
             <i class="bi bi-file-earmark-medical text-warning"></i>

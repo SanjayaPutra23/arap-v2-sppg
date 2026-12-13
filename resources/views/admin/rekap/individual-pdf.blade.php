@@ -223,7 +223,7 @@
                 <th style="width: 110px;">Tanggal & Hari</th>
                 <th style="width: 85px;">Status</th>
                 <th style="width: 55px;">Masuk (IN)</th>
-                <th style="width: 68px;">Pulang (OUT)</th>
+                <th style="width: 55px;">Pulang (OUT)</th>
                 <th style="width: 70px;">Sumber</th>
                 <th style="width: 45px;">Skor</th>
                 <th>Keterangan / Catatan</th>
@@ -270,13 +270,7 @@
                         @endif
                     </td>
                     <td class="text-center font-mono">{{ $checkIn !== '-' ? $checkIn : '-' }}</td>
-                    <td class="text-center font-mono">
-                        @if($checkOut !== '-')
-                            {{ $checkOut }}@if(!empty($dayDetail['check_out_next_day'])) <span style="font-size: 6.5pt; color: #1d4ed8; font-weight: bold;">(+1)</span>@endif
-                        @else
-                            -
-                        @endif
-                    </td>
+                    <td class="text-center font-mono">{{ $checkOut !== '-' ? $checkOut : '-' }}</td>
                     <td class="text-center">
                         @if($source === 'Fingerprint')
                             Mesin Fisik

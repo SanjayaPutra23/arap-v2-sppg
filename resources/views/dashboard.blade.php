@@ -283,6 +283,14 @@
                     </h6>
                 </div>
                 <div class="card-body p-3 d-flex flex-column gap-2 justify-content-center">
+                    <a href="{{ route('rekap-saya.index') }}" class="btn btn-outline-primary text-start py-2 px-3 d-flex align-items-center justify-content-between">
+                        <div>
+                            <div class="fw-bold text-dark"><i class="bi bi-calendar2-check me-2 text-primary"></i>Rekapitulasi Kehadiran</div>
+                            <small class="text-muted">Cek jam masuk/pulang pribadi & rekap divisi</small>
+                        </div>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </a>
+
                     <a href="{{ route('izin.index') }}" class="btn btn-outline-warning text-start py-2 px-3 d-flex align-items-center justify-content-between">
                         <div>
                             <div class="fw-bold text-dark"><i class="bi bi-file-earmark-medical me-2 text-warning"></i>Ajukan Izin / Sakit</div>

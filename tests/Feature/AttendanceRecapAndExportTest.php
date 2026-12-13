@@ -299,15 +299,16 @@ class AttendanceRecapAndExportTest extends TestCase
         $this->assertSame(3, $record['total_hadir']);
         $this->assertSame(2.8, $record['total_points']);
 
-        // Verifikasi rendering tampilan Detail Harian (/admin/rekap/{peserta}) urutan kolom Masuk lalu Pulang (+1)
+        // Verifikasi rendering tampilan Detail Harian (/admin/rekap/{peserta}) urutan kolom Masuk lalu Pulang tanpa indikator (+1)
         $showResponse = $this->actingAs($this->staffUser)
             ->get("/admin/rekap/{$this->pesertaRelawan->id}?mode=bulanan&year=2026&month=11");
 
         $showResponse->assertOk();
         $showResponse->assertSeeInOrder(['Jam Masuk (IN)', 'Jam Pulang (OUT)']);
-        $showResponse->assertSeeInOrder(['18:55:00', '03:05:00', '(+1)']);
-        $showResponse->assertSeeInOrder(['19:02:00', '03:00:00', '(+1)']);
-        $showResponse->assertSeeInOrder(['18:50:00', '03:04:00', '(+1)']);
+        $showResponse->assertSeeInOrder(['18:55:00', '03:05:00']);
+        $showResponse->assertSeeInOrder(['19:02:00', '03:00:00']);
+        $showResponse->assertSeeInOrder(['18:50:00', '03:04:00']);
+        $showResponse->assertDontSee('(+1)');
     }
 
     public function test_overnight_persiapan_shift_pairs_accurately_in_weekly_mode_including_sunday_boundary(): void
@@ -387,8 +388,9 @@ class AttendanceRecapAndExportTest extends TestCase
             ->get("/admin/rekap/{$this->pesertaRelawan->id}?mode=mingguan&date=2026-11-11");
 
         $showResponse->assertOk();
-        $showResponse->assertSeeInOrder(['18:55:00', '03:05:00', '(+1)']);
-        $showResponse->assertSeeInOrder(['18:48:00', '03:03:00', '(+1)']);
+        $showResponse->assertSeeInOrder(['18:55:00', '03:05:00']);
+        $showResponse->assertSeeInOrder(['18:48:00', '03:03:00']);
+        $showResponse->assertDontSee('(+1)');
     }
 
     public function test_overnight_pengolahan_shift_23_to_07_pairs_without_inversion_and_preserves_normal_shifts(): void

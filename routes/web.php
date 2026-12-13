@@ -11,12 +11,19 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IzinAttachmentController;
 use App\Http\Controllers\IzinController;
 use App\Http\Controllers\ProfilePasswordController;
+use App\Http\Controllers\UserRecapController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    // Rekapitulasi Kehadiran Pribadi & Divisi (User, Officer, & Admin)
+    Route::middleware('can:user')->group(function () {
+        Route::get('/rekap-saya', [UserRecapController::class, 'index'])->name('rekap-saya.index');
+        Route::get('/rekap-saya/pdf', [UserRecapController::class, 'exportPdf'])->name('rekap-saya.pdf');
+    });
 
     // Permohonan Izin & Sakit (Relawan)
     Route::get('/izin', [IzinController::class, 'index'])->name('izin.index');

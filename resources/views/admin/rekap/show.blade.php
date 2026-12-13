@@ -172,12 +172,7 @@
                             </td>
                             <td>
                                 @if($checkOut !== '-')
-                                    <span class="badge bg-light text-dark border">
-                                        <i class="bi bi-clock-fill me-1"></i>{{ $checkOut }}
-                                        @if(!empty($dayDetail['check_out_next_day']))
-                                            <span class="text-primary fw-semibold ms-1" title="Hari berikutnya ({{ !empty($dayDetail['check_out_date']) ? \Carbon\Carbon::parse($dayDetail['check_out_date'])->translatedFormat('d M Y') : 'H+1' }})">(+1)</span>
-                                        @endif
-                                    </span>
+                                    <span class="badge bg-light text-dark border"><i class="bi bi-clock-fill me-1"></i>{{ $checkOut }}</span>
                                 @else
                                     <span class="text-muted">-</span>
                                 @endif
